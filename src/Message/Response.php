@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer\Message;
 
-final readonly class Response implements \JsonSerializable
+use JsonSerializable;
+
+final readonly class Response implements JsonSerializable
 {
     private function __construct(
         public string|int|float|null $id,
         public mixed $result,
-        public ?Error $error,
+        public Error|null $error,
     ) {
     }
 
@@ -25,15 +27,13 @@ final readonly class Response implements \JsonSerializable
 
     public function isError(): bool
     {
-        return null !== $this->error;
+        return $this->error !== null;
     }
 
-    /**
-     * @return array{jsonrpc: string, result?: mixed, error?: Error, id: string|int|float|null}
-     */
+    /** @return array{jsonrpc: string, result?: mixed, error?: Error, id: string|int|float|null} */
     public function jsonSerialize(): array
     {
-        if (null !== $this->error) {
+        if ($this->error !== null) {
             return ['jsonrpc' => '2.0', 'error' => $this->error, 'id' => $this->id];
         }
 

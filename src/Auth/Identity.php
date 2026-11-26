@@ -22,6 +22,7 @@ final readonly class Identity implements PermissionsAwareIdentityInterface
         return $this->identifier;
     }
 
+    /** @inheritDoc */
     public function getPermissions(): array
     {
         return $this->permissions;

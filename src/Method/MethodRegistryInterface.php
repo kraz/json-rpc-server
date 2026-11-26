@@ -10,18 +10,12 @@ interface MethodRegistryInterface
 {
     public function has(string $name): bool;
 
-    /**
-     * @throws MethodNotFoundException
-     */
+    /** @throws MethodNotFoundException */
     public function get(string $name): MethodDescriptor;
 
-    /**
-     * @return array<string, MethodDescriptor> indexed and ordered by method name
-     */
+    /** @return array<string, MethodDescriptor> indexed and ordered by method name */
     public function all(): array;
 
-    /**
-     * @throws MethodNotFoundException
-     */
+    /** @throws MethodNotFoundException */
     public function getCallable(string $name): callable;
 }

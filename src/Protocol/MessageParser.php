@@ -4,10 +4,26 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer\Protocol;
 
+use JsonException;
 use Kraz\JsonRpcServer\Exception\InvalidRequestException;
 use Kraz\JsonRpcServer\Exception\ParseErrorException;
 use Kraz\JsonRpcServer\Message\Request;
 use Kraz\JsonRpcServer\Message\Response;
+use stdClass;
+
+use function array_key_exists;
+use function array_map;
+use function array_values;
+use function count;
+use function get_object_vars;
+use function is_array;
+use function is_float;
+use function is_int;
+use function is_string;
+use function json_decode;
+use function max;
+
+use const JSON_THROW_ON_ERROR;
 
 /**
  * Decodes a JSON document into JSON-RPC 2.0 requests, following the rules of
@@ -28,20 +44,20 @@ final readonly class MessageParser
     public function parse(string $json): Payload
     {
         try {
-            $data = json_decode($json, false, max(1, $this->maxDepth), \JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
+            $data = json_decode($json, false, max(1, $this->maxDepth), JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
             return new Payload([Response::failure(null, new ParseErrorException()->toError())], false);
         }
 
-        if ($data instanceof \stdClass) {
+        if ($data instanceof stdClass) {
             return new Payload([$this->parseRequest($data)], false);
         }
 
-        if (!\is_array($data) || [] === $data) {
+        if (! is_array($data) || $data === []) {
             return new Payload([$this->invalid(null)], false);
         }
 
-        if ($this->maxBatchSize > 0 && \count($data) > $this->maxBatchSize) {
+        if ($this->maxBatchSize > 0 && count($data) > $this->maxBatchSize) {
             return new Payload([$this->invalid(null, 'Invalid Request: the batch is too large', ['maxBatchSize' => $this->maxBatchSize])], false);
         }
 
@@ -50,28 +66,28 @@ final readonly class MessageParser
 
     private function parseRequest(mixed $data): Request|Response
     {
-        if (!$data instanceof \stdClass) {
+        if (! $data instanceof stdClass) {
             return $this->invalid(null);
         }
 
         $members = get_object_vars($data);
 
         $id = $members['id'] ?? null;
-        if (null !== $id && !\is_string($id) && !\is_int($id) && !\is_float($id)) {
+        if ($id !== null && ! is_string($id) && ! is_int($id) && ! is_float($id)) {
             return $this->invalid(null);
         }
 
-        if ('2.0' !== ($members['jsonrpc'] ?? null)) {
+        if (($members['jsonrpc'] ?? null) !== '2.0') {
             return $this->invalid($id);
         }
 
         $method = $members['method'] ?? null;
-        if (!\is_string($method) || '' === $method) {
+        if (! is_string($method) || $method === '') {
             return $this->invalid($id);
         }
 
-        $params = \array_key_exists('params', $members) ? $members['params'] : [];
-        if (!\is_array($params) && !$params instanceof \stdClass) {
+        $params = array_key_exists('params', $members) ? $members['params'] : [];
+        if (! is_array($params) && ! $params instanceof stdClass) {
             return $this->invalid($id);
         }
 
@@ -79,29 +95,27 @@ final readonly class MessageParser
             $method,
             self::toArray($params),
             $id,
-            !\array_key_exists('id', $members),
-            $params instanceof \stdClass,
+            ! array_key_exists('id', $members),
+            $params instanceof stdClass,
         );
     }
 
-    /**
-     * @param array<string, mixed>|null $data
-     */
-    private function invalid(string|int|float|null $id, string $message = 'Invalid Request', ?array $data = null): Response
+    /** @param array<string, mixed>|null $data */
+    private function invalid(string|int|float|null $id, string $message = 'Invalid Request', array|null $data = null): Response
     {
         return Response::failure($id, new InvalidRequestException($message, $data)->toError());
     }
 
     /**
-     * @param array<array-key, mixed>|\stdClass $value
+     * @param array<array-key, mixed>|stdClass $value
      *
      * @return array<array-key, mixed>
      */
-    private static function toArray(array|\stdClass $value): array
+    private static function toArray(array|stdClass $value): array
     {
         $result = [];
-        foreach ($value instanceof \stdClass ? get_object_vars($value) : $value as $key => $item) {
-            $result[$key] = \is_array($item) || $item instanceof \stdClass ? self::toArray($item) : $item;
+        foreach ($value instanceof stdClass ? get_object_vars($value) : $value as $key => $item) {
+            $result[$key] = is_array($item) || $item instanceof stdClass ? self::toArray($item) : $item;
         }
 
         return $result;

@@ -10,8 +10,6 @@ namespace Kraz\JsonRpcServer\Auth;
  */
 interface PermissionsAwareIdentityInterface extends IdentityInterface
 {
-    /**
-     * @return list<string>
-     */
+    /** @return list<string> */
     public function getPermissions(): array;
 }

@@ -7,6 +7,11 @@ namespace Kraz\JsonRpcServer\Auth;
 use Kraz\JsonRpcServer\Context;
 use Kraz\JsonRpcServer\Exception\AuthenticationException;
 
+use function hash_equals;
+use function is_array;
+use function is_string;
+use function preg_match;
+
 /**
  * Authenticates a caller by a static API key sent in a header, either in a
  * dedicated one ("X-API-Key: <key>") or as "Authorization: Bearer <key>".
@@ -27,36 +32,38 @@ final readonly class ApiKeyAuthenticator implements AuthenticatorInterface
      */
     public function __construct(
         private array $identities,
-        private ?string $header = 'X-API-Key',
-        private ?string $queryParameter = null,
+        private string|null $header = 'X-API-Key',
+        private string|null $queryParameter = null,
     ) {
     }
 
-    public function authenticate(Context $context): ?IdentityInterface
+    public function authenticate(Context $context): IdentityInterface|null
     {
-        $key = null === $this->header ? null : $context->getHeader($this->header);
+        $key = $this->header === null ? null : $context->getHeader($this->header);
 
-        if (null === $key && 1 === preg_match('/^Bearer\s+(\S+)$/i', $context->getHeader('Authorization') ?? '', $matches)) {
+        if ($key === null && preg_match('/^Bearer\s+(\S+)$/i', $context->getHeader('Authorization') ?? '', $matches) === 1) {
             $key = $matches[1];
         }
 
         // A header wins: the query parameter is only the fallback of the clients which cannot send one.
-        if (null === $key && null !== $this->queryParameter) {
+        if ($key === null && $this->queryParameter !== null) {
             $query = $context->getAttribute(Context::ATTRIBUTE_HTTP_QUERY, []);
-            $value = \is_array($query) ? $query[$this->queryParameter] ?? null : null;
-            $key = \is_string($value) && '' !== $value ? $value : null;
+            $value = is_array($query) ? $query[$this->queryParameter] ?? null : null;
+            $key   = is_string($value) && $value !== '' ? $value : null;
         }
 
-        if (null === $key) {
+        if ($key === null) {
             return null;
         }
 
         $found = null;
         // No early exit: every key is compared, in constant time.
         foreach ($this->identities as $candidate => $identity) {
-            if (hash_equals((string) $candidate, $key)) {
-                $found = $identity;
+            if (! hash_equals((string) $candidate, $key)) {
+                continue;
             }
+
+            $found = $identity;
         }
 
         return $found ?? throw new AuthenticationException('Invalid API key');

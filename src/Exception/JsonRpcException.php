@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Kraz\JsonRpcServer\Exception;
 
 use Kraz\JsonRpcServer\Message\Error;
+use RuntimeException;
+use Throwable;
 
 /**
  * An exception which is reported to the client as a JSON-RPC error object.
@@ -14,13 +16,13 @@ use Kraz\JsonRpcServer\Message\Error;
  * The message and the data are sent to the client as they are, so they must
  * never carry anything the caller is not supposed to see.
  */
-class JsonRpcException extends \RuntimeException
+class JsonRpcException extends RuntimeException
 {
     public function __construct(
         string $message,
         int $code,
         private readonly mixed $data = null,
-        ?\Throwable $previous = null,
+        Throwable|null $previous = null,
     ) {
         parent::__construct($message, $code, $previous);
     }

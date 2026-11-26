@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer\Message;
 
-final readonly class Error implements \JsonSerializable
+use JsonSerializable;
+
+final readonly class Error implements JsonSerializable
 {
     public function __construct(
         public int $code,
@@ -13,13 +15,11 @@ final readonly class Error implements \JsonSerializable
     ) {
     }
 
-    /**
-     * @return array{code: int, message: string, data?: mixed}
-     */
+    /** @return array{code: int, message: string, data?: mixed} */
     public function jsonSerialize(): array
     {
         $error = ['code' => $this->code, 'message' => $this->message];
-        if (null !== $this->data) {
+        if ($this->data !== null) {
             $error['data'] = $this->data;
         }
 

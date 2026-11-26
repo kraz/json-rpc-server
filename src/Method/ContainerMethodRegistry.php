@@ -5,8 +5,16 @@ declare(strict_types=1);
 namespace Kraz\JsonRpcServer\Method;
 
 use Kraz\JsonRpcServer\Exception\MethodNotFoundException;
+use LogicException;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Container\ContainerInterface;
+
+use function array_keys;
+use function hash;
+use function is_array;
+use function is_callable;
+use function ksort;
+use function sprintf;
 
 /**
  * A registry over a PSR-11 container: it knows which service exposes which
@@ -27,7 +35,7 @@ final class ContainerMethodRegistry implements MethodRegistryInterface
         private readonly ContainerInterface $container,
         private array $methods,
         private readonly MethodDescriber $describer = new MethodDescriber(),
-        private readonly ?CacheItemPoolInterface $cache = null,
+        private readonly CacheItemPoolInterface|null $cache = null,
         private readonly string $cachePrefix = 'kraz_json_rpc_server.',
     ) {
         ksort($this->methods);
@@ -43,9 +51,10 @@ final class ContainerMethodRegistry implements MethodRegistryInterface
         [, $class] = $this->methods[$name] ?? throw new MethodNotFoundException();
 
         return $this->describeClass($class)[$name]
-            ?? throw new \LogicException(\sprintf('The class "%s" does not expose a method named "%s" (anymore). Is the method map or the cache stale?', $class, $name));
+            ?? throw new LogicException(sprintf('The class "%s" does not expose a method named "%s" (anymore). Is the method map or the cache stale?', $class, $name));
     }
 
+    /** @inheritDoc */
     public function all(): array
     {
         $descriptors = [];
@@ -61,8 +70,8 @@ final class ContainerMethodRegistry implements MethodRegistryInterface
         [$id] = $this->methods[$name] ?? throw new MethodNotFoundException();
 
         $callable = [$this->container->get($id), (string) $this->get($name)->methodName];
-        if (!\is_callable($callable)) {
-            throw new \LogicException(\sprintf('The service "%s" cannot handle the method "%s".', $id, $name));
+        if (! is_callable($callable)) {
+            throw new LogicException(sprintf('The service "%s" cannot handle the method "%s".', $id, $name));
         }
 
         return $callable;
@@ -79,13 +88,13 @@ final class ContainerMethodRegistry implements MethodRegistryInterface
             return $this->classes[$class];
         }
 
-        if (null === $this->cache) {
+        if ($this->cache === null) {
             return $this->classes[$class] = $this->describer->describeClass($class);
         }
 
-        $item = $this->cache->getItem($this->cachePrefix.hash('xxh128', $class));
+        $item        = $this->cache->getItem($this->cachePrefix . hash('xxh128', $class));
         $descriptors = $item->get();
-        if (!$item->isHit() || !\is_array($descriptors)) {
+        if (! $item->isHit() || ! is_array($descriptors)) {
             $descriptors = $this->describer->describeClass($class);
             $this->cache->save($item->set($descriptors));
         }

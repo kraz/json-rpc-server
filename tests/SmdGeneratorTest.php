@@ -16,12 +16,18 @@ use Kraz\JsonRpcServer\Tests\Fixtures\AccountService;
 use Kraz\JsonRpcServer\Tests\Fixtures\MathService;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
+use function array_keys;
+use function json_encode;
+
+use const JSON_THROW_ON_ERROR;
+
 final class SmdGeneratorTest extends TestCase
 {
     public function testEnvelope(): void
     {
         $server = new Server(new MethodRegistry()->addService(new MathService()), new ServerOptions(description: 'Demo'));
-        $smd = new SmdGenerator()->generate($server, new Context(), 'https://example.com/rpc');
+        $smd    = new SmdGenerator()->generate($server, new Context(), 'https://example.com/rpc');
 
         self::assertSame('POST', $smd['transport']);
         self::assertSame('JSON-RPC-2.0', $smd['envelope']);
@@ -37,7 +43,7 @@ final class SmdGeneratorTest extends TestCase
 
     public function testServices(): void
     {
-        $server = new Server(new MethodRegistry()->addService(new MathService()));
+        $server   = new Server(new MethodRegistry()->addService(new MathService()));
         $services = new SmdGenerator()->generate($server, new Context(), '/rpc')['services'];
 
         self::assertSame([
@@ -82,7 +88,7 @@ final class SmdGeneratorTest extends TestCase
 
     public function testOnlyTheMethodsTheCallerMayCallAreListed(): void
     {
-        $server = new Server(
+        $server    = new Server(
             new MethodRegistry()->addService(new AccountService()),
             authenticator: new ApiKeyAuthenticator(['reader-key' => new Identity('reader', ['account.read'])]),
         );
@@ -102,6 +108,6 @@ final class SmdGeneratorTest extends TestCase
     {
         $smd = new SmdGenerator()->generate(new Server(new MethodRegistry()), new Context(), '/rpc');
 
-        self::assertStringContainsString('"services":{}', json_encode($smd, \JSON_THROW_ON_ERROR));
+        self::assertStringContainsString('"services":{}', json_encode($smd, JSON_THROW_ON_ERROR));
     }
 }

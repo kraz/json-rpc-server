@@ -6,6 +6,6 @@ namespace Kraz\JsonRpcServer\Tests\Fixtures;
 
 enum Color: string
 {
-    case Red = 'red';
+    case Red   = 'red';
     case Green = 'green';
 }

@@ -11,17 +11,16 @@ use Kraz\JsonRpcServer\Context;
  */
 final readonly class ChainAuthenticator implements AuthenticatorInterface
 {
-    /**
-     * @param iterable<AuthenticatorInterface> $authenticators
-     */
+    /** @param iterable<AuthenticatorInterface> $authenticators */
     public function __construct(private iterable $authenticators)
     {
     }
 
-    public function authenticate(Context $context): ?IdentityInterface
+    public function authenticate(Context $context): IdentityInterface|null
     {
         foreach ($this->authenticators as $authenticator) {
-            if (null !== $identity = $authenticator->authenticate($context)) {
+            $identity = $authenticator->authenticate($context);
+            if ($identity !== null) {
                 return $identity;
             }
         }

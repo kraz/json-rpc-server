@@ -16,9 +16,15 @@ use Kraz\JsonRpcServer\Method\MethodRegistry;
 use Kraz\JsonRpcServer\Method\ParameterDescriptor;
 use Kraz\JsonRpcServer\Tests\Fixtures\AccountService;
 use Kraz\JsonRpcServer\Tests\Fixtures\MathService;
+use LogicException;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+
+use function array_column;
+use function array_keys;
+use function serialize;
+use function strlen;
 
 final class MethodDescriberTest extends TestCase
 {
@@ -68,7 +74,7 @@ final class MethodDescriberTest extends TestCase
     {
         $descriptors = new MethodDescriber()->describeClass(AccountService::class);
 
-        $describe = static fn (?AccessPolicy $policy): array => [$policy?->public, $policy?->permissions];
+        $describe = static fn (AccessPolicy|null $policy): array => [$policy?->public, $policy?->permissions];
 
         self::assertSame([false, []], $describe($descriptors['account.whoami']->access));
         self::assertSame([true, []], $describe($descriptors['account.ping']->access));
@@ -171,17 +177,17 @@ final class MethodDescriberTest extends TestCase
 
                 return match ($id) {
                     'app.math' => new MathService(),
-                    default => throw new \LogicException('Unknown service '.$id),
+                    default => throw new LogicException('Unknown service ' . $id),
                 };
             }
 
             public function has(string $id): bool
             {
-                return 'app.math' === $id;
+                return $id === 'app.math';
             }
         };
-        $cache = new ArrayAdapter();
-        $methods = ['math.sum' => ['app.math', MathService::class], 'math.subtract' => ['app.math', MathService::class]];
+        $cache     = new ArrayAdapter();
+        $methods   = ['math.sum' => ['app.math', MathService::class], 'math.subtract' => ['app.math', MathService::class]];
 
         $registry = new ContainerMethodRegistry($container, $methods, cache: $cache);
 

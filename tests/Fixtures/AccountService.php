@@ -23,9 +23,9 @@ final class AccountService
 
     #[JsonRpcMethod]
     #[PublicAccess]
-    public function ping(?IdentityInterface $identity = null): string
+    public function ping(IdentityInterface|null $identity = null): string
     {
-        return null === $identity ? 'pong' : 'pong '.$identity->getIdentifier();
+        return $identity === null ? 'pong' : 'pong ' . $identity->getIdentifier();
     }
 
     #[JsonRpcMethod(servers: 'admin')]
@@ -35,9 +35,7 @@ final class AccountService
         return true;
     }
 
-    /**
-     * @return list<string>
-     */
+    /** @return list<string> */
     #[JsonRpcMethod]
     #[RequiresPermission('account.read', 'account.export')]
     public function export(): array

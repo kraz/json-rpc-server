@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer\Auth;
 
+use function array_unique;
+use function array_values;
+
 /**
  * Who may call a method.
  */
 final readonly class AccessPolicy
 {
-    /**
-     * @param list<string> $permissions
-     */
+    /** @param list<string> $permissions */
     private function __construct(
         public bool $public,
         public array $permissions = [],

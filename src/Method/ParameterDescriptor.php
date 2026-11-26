@@ -6,10 +6,10 @@ namespace Kraz\JsonRpcServer\Method;
 
 final readonly class ParameterDescriptor
 {
-    public const string INJECT_CONTEXT = 'context';
-    public const string INJECT_REQUEST = 'request';
+    public const string INJECT_CONTEXT  = 'context';
+    public const string INJECT_REQUEST  = 'request';
     public const string INJECT_IDENTITY = 'identity';
-    public const string INJECT_METHOD = 'method';
+    public const string INJECT_METHOD   = 'method';
 
     /**
      * @param bool        $optional   the caller may leave the parameter out
@@ -24,8 +24,8 @@ final readonly class ParameterDescriptor
         public bool $hasDefault = false,
         public mixed $default = null,
         public bool $variadic = false,
-        public ?string $description = null,
-        public ?string $inject = null,
+        public string|null $description = null,
+        public string|null $inject = null,
     ) {
     }
 }

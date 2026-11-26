@@ -1,5 +1,7 @@
 # JSON-RPC 2.0 Server
 
+[![CI](https://github.com/kraz/json-rpc-server/actions/workflows/ci.yml/badge.svg)](https://github.com/kraz/json-rpc-server/actions/workflows/ci.yml)
+
 A complete [JSON-RPC 2.0](https://www.jsonrpc.org/specification) server for PHP 8.4+.
 
 - **Transport-agnostic core** — give it a JSON string, get a JSON string. HTTP is one transport among others.

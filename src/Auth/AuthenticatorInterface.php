@@ -18,9 +18,9 @@ use Kraz\JsonRpcServer\Exception\AuthenticationException;
 interface AuthenticatorInterface
 {
     /**
-     * @throws AuthenticationException when the caller presented credentials which are not valid
-     *
      * @return IdentityInterface|null null when the caller presented no credentials at all
+     *
+     * @throws AuthenticationException when the caller presented credentials which are not valid.
      */
-    public function authenticate(Context $context): ?IdentityInterface;
+    public function authenticate(Context $context): IdentityInterface|null;
 }

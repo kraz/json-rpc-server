@@ -16,6 +16,8 @@ use Kraz\JsonRpcServer\Tests\Fixtures\Point;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_is_list;
+
 final class ArgumentResolverTest extends TestCase
 {
     public function testPositionalAndNamedParametersGiveTheSameCall(): void
@@ -56,27 +58,23 @@ final class ArgumentResolverTest extends TestCase
         self::assertSame(Color::Green, $arguments[1]);
     }
 
-    /**
-     * @param array<array-key, mixed> $params
-     */
+    /** @param array<array-key, mixed> $params */
     #[DataProvider('provideInvalidParams')]
-    public function testInvalidParams(string $method, array $params, string $message, ?string $parameter = null): void
+    public function testInvalidParams(string $method, array $params, string $message, string|null $parameter = null): void
     {
         try {
             $this->resolve($method, $params);
             self::fail('The parameters were accepted.');
         } catch (InvalidParamsException $e) {
             self::assertSame(-32602, $e->getCode());
-            self::assertSame('Invalid params: '.$message, $e->getMessage());
-            if (null !== $parameter) {
+            self::assertSame('Invalid params: ' . $message, $e->getMessage());
+            if ($parameter !== null) {
                 self::assertSame($parameter, $e->getData()['parameter']);
             }
         }
     }
 
-    /**
-     * @return iterable<string, array{0: string, 1: array<array-key, mixed>, 2: string, 3?: string}>
-     */
+    /** @return iterable<string, array{0: string, 1: array<array-key, mixed>, 2: string, 3?: string}> */
     public static function provideInvalidParams(): iterable
     {
         yield 'missing positional' => ['math.subtract', [1], 'the parameter "subtrahend" is required.', 'subtrahend'];
@@ -106,14 +104,12 @@ final class ArgumentResolverTest extends TestCase
     private function resolve(string $method, array $params): array
     {
         $descriptor = new MethodDescriber()->describeClass(MathService::class)[$method];
-        $request = new Request($method, $params, 1, namedParams: [] !== $params && !array_is_list($params));
+        $request    = new Request($method, $params, 1, namedParams: $params !== [] && ! array_is_list($params));
 
         return new ArgumentResolver()->resolve(new Invocation($request, $descriptor, new Context()));
     }
 
-    /**
-     * @param array<array-key, mixed> $params
-     */
+    /** @param array<array-key, mixed> $params */
     private function invoke(string $method, array $params): mixed
     {
         $descriptor = new MethodDescriber()->describeClass(MathService::class)[$method];

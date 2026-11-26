@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer\Tests;
 
+use ArrayObject;
+use DomainException;
 use Kraz\JsonRpcServer\Auth\AccessPolicy;
 use Kraz\JsonRpcServer\Auth\ApiKeyAuthenticator;
 use Kraz\JsonRpcServer\Auth\Identity;
@@ -23,6 +25,13 @@ use Kraz\JsonRpcServer\Tests\Fixtures\MathService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Throwable;
+
+use function array_keys;
+use function json_decode;
+use function json_encode;
+
+use const JSON_THROW_ON_ERROR;
 
 final class ServerTest extends TestCase
 {
@@ -37,11 +46,11 @@ final class ServerTest extends TestCase
      * The examples of section 7 of the JSON-RPC 2.0 specification.
      */
     #[DataProvider('provideSpecificationExamples')]
-    public function testSpecificationExamples(string $payload, ?string $expected): void
+    public function testSpecificationExamples(string $payload, string|null $expected): void
     {
         $result = $this->server()->handle($payload);
 
-        if (null === $expected) {
+        if ($expected === null) {
             self::assertTrue($result->isEmpty());
             self::assertSame('', (string) $result);
 
@@ -52,51 +61,59 @@ final class ServerTest extends TestCase
         self::assertJsonStringEqualsJsonString($expected, $result->body);
     }
 
-    /**
-     * @return iterable<string, array{string, ?string}>
-     */
+    /** @return iterable<string, array{string, ?string}> */
     public static function provideSpecificationExamples(): iterable
     {
         yield 'positional parameters' => [
             '{"jsonrpc": "2.0", "method": "math.subtract", "params": [42, 23], "id": 1}',
             '{"jsonrpc": "2.0", "result": 19, "id": 1}',
         ];
+
         yield 'named parameters' => [
             '{"jsonrpc": "2.0", "method": "math.subtract", "params": {"subtrahend": 23, "minuend": 42}, "id": 3}',
             '{"jsonrpc": "2.0", "result": 19, "id": 3}',
         ];
+
         yield 'notification' => [
             '{"jsonrpc": "2.0", "method": "math.update", "params": ["1","2","3","4","5"]}',
             null,
         ];
+
         yield 'notification of a non-existent method' => [
             '{"jsonrpc": "2.0", "method": "foobar"}',
             null,
         ];
+
         yield 'non-existent method' => [
             '{"jsonrpc": "2.0", "method": "foobar", "id": "1"}',
             '{"jsonrpc": "2.0", "error": {"code": -32601, "message": "Method not found"}, "id": "1"}',
         ];
+
         yield 'invalid JSON' => [
             '{"jsonrpc": "2.0", "method": "foobar, "params": "bar", "baz]',
             '{"jsonrpc": "2.0", "error": {"code": -32700, "message": "Parse error"}, "id": null}',
         ];
+
         yield 'invalid request object' => [
             '{"jsonrpc": "2.0", "method": 1, "params": "bar"}',
             '{"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": null}',
         ];
+
         yield 'batch, invalid JSON' => [
             '[{"jsonrpc": "2.0", "method": "sum", "params": [1,2,4], "id": "1"}, {"jsonrpc": "2.0", "method"]',
             '{"jsonrpc": "2.0", "error": {"code": -32700, "message": "Parse error"}, "id": null}',
         ];
+
         yield 'empty array' => [
             '[]',
             '{"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": null}',
         ];
+
         yield 'invalid batch, but not empty' => [
             '[1]',
             '[{"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": null}]',
         ];
+
         yield 'invalid batch' => [
             '[1,2,3]',
             '[
@@ -105,6 +122,7 @@ final class ServerTest extends TestCase
                 {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": null}
             ]',
         ];
+
         yield 'batch' => [
             '[
                 {"jsonrpc": "2.0", "method": "math.sum", "params": [1,2,4], "id": "1"},
@@ -122,6 +140,7 @@ final class ServerTest extends TestCase
                 {"jsonrpc": "2.0", "result": 9, "id": "9"}
             ]',
         ];
+
         yield 'batch of notifications' => [
             '[{"jsonrpc": "2.0", "method": "math.update", "params": ["1"]}, {"jsonrpc": "2.0", "method": "math.update", "params": ["2"]}]',
             null,
@@ -137,9 +156,7 @@ final class ServerTest extends TestCase
         self::assertSame($expectedId, $response['id']);
     }
 
-    /**
-     * @return iterable<string, array{0: string, 1?: mixed}>
-     */
+    /** @return iterable<string, array{0: string, 1?: mixed}> */
     public static function provideInvalidRequests(): iterable
     {
         yield 'a scalar' => ['"math.sum"'];
@@ -203,24 +220,24 @@ final class ServerTest extends TestCase
 
     public function testUnexpectedExceptionsAreExposedInDebugMode(): void
     {
-        $server = $this->server(new ServerOptions(debug: true));
+        $server   = $this->server(new ServerOptions(debug: true));
         $response = $this->decode($server->handle('{"jsonrpc": "2.0", "method": "math.fail", "id": 1}')->body);
 
         self::assertSame(-32603, $response['error']['code']);
-        self::assertSame(\DomainException::class, $response['error']['data']['exception']);
+        self::assertSame(DomainException::class, $response['error']['data']['exception']);
         self::assertSame('The secret reason', $response['error']['data']['message']);
     }
 
     public function testExceptionConverters(): void
     {
         $converter = new class implements ExceptionConverterInterface {
-            public function convert(\Throwable $exception, Request $request, Context $context): ?JsonRpcException
+            public function convert(Throwable $exception, Request $request, Context $context): JsonRpcException|null
             {
-                return $exception instanceof \DomainException ? new JsonRpcException('Domain rule: '.$exception->getMessage(), 2000) : null;
+                return $exception instanceof DomainException ? new JsonRpcException('Domain rule: ' . $exception->getMessage(), 2000) : null;
             }
         };
-        $server = new Server($this->registry(), exceptionConverters: [$converter]);
-        $response = $this->decode($server->handle('{"jsonrpc": "2.0", "method": "math.fail", "id": 1}')->body);
+        $server    = new Server($this->registry(), exceptionConverters: [$converter]);
+        $response  = $this->decode($server->handle('{"jsonrpc": "2.0", "method": "math.fail", "id": 1}')->body);
 
         self::assertSame(['code' => 2000, 'message' => 'Domain rule: The secret reason'], $response['error']);
     }
@@ -235,37 +252,35 @@ final class ServerTest extends TestCase
     public function testBatchSizeLimit(): void
     {
         $server = $this->server(new ServerOptions(maxBatchSize: 2));
-        $call = '{"jsonrpc": "2.0", "method": "math.sum", "params": [1], "id": 1}';
+        $call   = '{"jsonrpc": "2.0", "method": "math.sum", "params": [1], "id": 1}';
 
-        self::assertCount(2, $server->handle("[$call,$call]")->responses);
+        self::assertCount(2, $server->handle('[' . $call . ',' . $call . ']')->responses);
 
-        $response = $this->decode($server->handle("[$call,$call,$call]")->body);
+        $response = $this->decode($server->handle('[' . $call . ',' . $call . ',' . $call . ']')->body);
         self::assertSame(-32600, $response['error']['code']);
         self::assertSame(['maxBatchSize' => 2], $response['error']['data']);
     }
 
     public function testMiddlewareWrapsTheCallsInOrder(): void
     {
-        $trace = new \ArrayObject();
-        $layer = static fn (string $name): MiddlewareInterface => new class($name, $trace) implements MiddlewareInterface {
-            /**
-             * @param \ArrayObject<int, string> $trace
-             */
-            public function __construct(private readonly string $name, private readonly \ArrayObject $trace)
+        $trace = new ArrayObject();
+        $layer = static fn (string $name): MiddlewareInterface => new class ($name, $trace) implements MiddlewareInterface {
+            /** @param ArrayObject<int, string> $trace */
+            public function __construct(private readonly string $name, private readonly ArrayObject $trace)
             {
             }
 
             public function process(Invocation $invocation, callable $next): mixed
             {
-                $this->trace[] = $this->name.' before '.$invocation->method->name;
-                $result = $next($invocation);
-                $this->trace[] = $this->name.' after';
+                $this->trace[] = $this->name . ' before ' . $invocation->method->name;
+                $result        = $next($invocation);
+                $this->trace[] = $this->name . ' after';
 
-                return 'outer' === $this->name ? $result * 10 : $result;
+                return $this->name === 'outer' ? $result * 10 : $result;
             }
         };
 
-        $server = new Server($this->registry(), middleware: [$layer('outer'), $layer('inner')]);
+        $server   = new Server($this->registry(), middleware: [$layer('outer'), $layer('inner')]);
         $response = $this->decode($server->handle('{"jsonrpc": "2.0", "method": "math.sum", "params": [1, 2], "id": 1}')->body);
 
         self::assertSame(30, $response['result']);
@@ -280,7 +295,7 @@ final class ServerTest extends TestCase
                 return ['value' => $result];
             }
         };
-        $server = new Server($this->registry(), resultNormalizer: $normalizer);
+        $server     = new Server($this->registry(), resultNormalizer: $normalizer);
 
         self::assertSame('{"jsonrpc":"2.0","result":{"value":3},"id":1}', $server->handle('{"jsonrpc": "2.0", "method": "math.sum", "params": [1, 2], "id": 1}')->body);
     }
@@ -297,10 +312,10 @@ final class ServerTest extends TestCase
 
     public function testAuthenticationAndAuthorization(): void
     {
-        $server = $this->securedServer();
+        $server    = $this->securedServer();
         $anonymous = new Context();
-        $reader = new Context(['X-API-Key' => 'reader-key']);
-        $admin = new Context(['Authorization' => 'Bearer admin-key']);
+        $reader    = new Context(['X-API-Key' => 'reader-key']);
+        $admin     = new Context(['Authorization' => 'Bearer admin-key']);
 
         // With an authenticator, a method is for authenticated callers unless it says otherwise.
         self::assertSame(['code' => -32001, 'message' => 'Authentication required'], $this->call($server, 'math.sum', [1], $anonymous)['error']);
@@ -329,7 +344,7 @@ final class ServerTest extends TestCase
 
     public function testInvalidCredentialsFailTheWholePayload(): void
     {
-        $math = $this->math;
+        $math   = $this->math;
         $result = $this->securedServer()->handle(
             '[{"jsonrpc": "2.0", "method": "account.ping", "id": 1}, {"jsonrpc": "2.0", "method": "math.update", "params": ["x"]}]',
             new Context(['X-API-Key' => 'wrong']),
@@ -343,7 +358,7 @@ final class ServerTest extends TestCase
     public function testAnApiKeyInTheQueryStringIsAcceptedOnlyWhenAskedFor(): void
     {
         $identities = ['legacy-key' => new Identity('legacy'), 'other-key' => new Identity('other')];
-        $inQuery = new Context(attributes: [Context::ATTRIBUTE_HTTP_QUERY => ['key' => 'legacy-key']]);
+        $inQuery    = new Context(attributes: [Context::ATTRIBUTE_HTTP_QUERY => ['key' => 'legacy-key']]);
 
         // Off by default: the caller stays anonymous.
         $server = new Server($this->registry(), authenticator: new ApiKeyAuthenticator($identities));
@@ -393,20 +408,20 @@ final class ServerTest extends TestCase
 
     public function testRateLimiting(): void
     {
-        $now = 1_000_000_040;
+        $now     = 1_000_000_040;
         $limiter = new CacheRateLimiter(new ArrayAdapter(), limit: 3, interval: 60, clock: static function () use (&$now): int {
             return $now;
         });
-        $server = new Server($this->registry(), rateLimiter: $limiter);
-        $call = '{"jsonrpc": "2.0", "method": "math.update", "params": ["x"], "id": 1}';
-        $alice = new Context(clientAddress: '10.0.0.1');
+        $server  = new Server($this->registry(), rateLimiter: $limiter);
+        $call    = '{"jsonrpc": "2.0", "method": "math.update", "params": ["x"], "id": 1}';
+        $alice   = new Context(clientAddress: '10.0.0.1');
 
-        $result = $server->handle("[$call,$call]", $alice);
+        $result = $server->handle('[' . $call . ',' . $call . ']', $alice);
         self::assertFalse($result->isRateLimited());
         self::assertSame(1, $result->rateLimit?->remaining);
 
         // Two more calls do not fit in the budget of three: none of them is made.
-        $result = $server->handle("[$call,$call]", $alice);
+        $result = $server->handle('[' . $call . ',' . $call . ']', $alice);
         self::assertTrue($result->isRateLimited());
         self::assertSame(40, $result->rateLimit?->retryAfter);
         $responses = $this->decode($result->body);
@@ -416,7 +431,7 @@ final class ServerTest extends TestCase
         // Another caller has a budget of its own, and the window moves on.
         self::assertFalse($server->handle($call, new Context(clientAddress: '10.0.0.2'))->isRateLimited());
         $now += 40;
-        self::assertFalse($server->handle("[$call,$call]", $alice)->isRateLimited());
+        self::assertFalse($server->handle('[' . $call . ',' . $call . ']', $alice)->isRateLimited());
     }
 
     private function registry(): MethodRegistry
@@ -442,20 +457,18 @@ final class ServerTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private function call(Server $server, string $method, array $params = [], ?Context $context = null): array
+    private function call(Server $server, string $method, array $params = [], Context|null $context = null): array
     {
-        $payload = json_encode(['jsonrpc' => '2.0', 'method' => $method, 'params' => $params, 'id' => 1], \JSON_THROW_ON_ERROR);
+        $payload = json_encode(['jsonrpc' => '2.0', 'method' => $method, 'params' => $params, 'id' => 1], JSON_THROW_ON_ERROR);
 
         return $this->decode($server->handle($payload, $context)->body);
     }
 
-    /**
-     * @return array<array-key, mixed>
-     */
-    private function decode(?string $json): array
+    /** @return array<array-key, mixed> */
+    private function decode(string|null $json): array
     {
         self::assertNotNull($json);
 
-        return json_decode($json, true, flags: \JSON_THROW_ON_ERROR);
+        return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
     }
 }

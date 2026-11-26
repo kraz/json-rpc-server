@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Kraz\JsonRpcServer;
 
+use Closure;
+use JsonException;
 use Kraz\JsonRpcServer\Auth\AccessPolicy;
 use Kraz\JsonRpcServer\Auth\AuthenticatorInterface;
 use Kraz\JsonRpcServer\Auth\AuthorizationCheckerInterface;
@@ -24,6 +26,22 @@ use Kraz\JsonRpcServer\Protocol\MessageParser;
 use Kraz\JsonRpcServer\RateLimit\RateLimiterInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Throwable;
+
+use function array_filter;
+use function array_reverse;
+use function count;
+use function explode;
+use function hrtime;
+use function implode;
+use function json_encode;
+use function max;
+use function round;
+
+use const JSON_PRESERVE_ZERO_FRACTION;
+use const JSON_THROW_ON_ERROR;
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 
 /**
  * A JSON-RPC 2.0 server: give it a JSON payload, get the JSON answer.
@@ -34,7 +52,7 @@ use Psr\Log\NullLogger;
  */
 final class Server
 {
-    private const int JSON_FLAGS = \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRESERVE_ZERO_FRACTION;
+    private const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION;
 
     private readonly MessageParser $parser;
     private readonly AuthorizationCheckerInterface $authorizationChecker;
@@ -44,8 +62,8 @@ final class Server
     /** @var list<ExceptionConverterInterface> */
     private readonly array $exceptionConverters;
 
-    /** @var \Closure(Invocation): mixed */
-    private readonly \Closure $pipeline;
+    /** @var Closure(Invocation): mixed */
+    private readonly Closure $pipeline;
 
     /**
      * @param iterable<MiddlewareInterface>         $middleware          wrapped around every call, the first one outermost
@@ -54,25 +72,26 @@ final class Server
     public function __construct(
         private readonly MethodRegistryInterface $methods,
         private readonly ServerOptions $options = new ServerOptions(),
-        private readonly ?AuthenticatorInterface $authenticator = null,
-        ?AuthorizationCheckerInterface $authorizationChecker = null,
-        private readonly ?RateLimiterInterface $rateLimiter = null,
-        ?LoggerInterface $logger = null,
+        private readonly AuthenticatorInterface|null $authenticator = null,
+        AuthorizationCheckerInterface|null $authorizationChecker = null,
+        private readonly RateLimiterInterface|null $rateLimiter = null,
+        LoggerInterface|null $logger = null,
         iterable $middleware = [],
         iterable $exceptionConverters = [],
-        ?ArgumentResolverInterface $argumentResolver = null,
-        private readonly ?ResultNormalizerInterface $resultNormalizer = null,
+        ArgumentResolverInterface|null $argumentResolver = null,
+        private readonly ResultNormalizerInterface|null $resultNormalizer = null,
     ) {
-        $this->parser = new MessageParser($options->maxDepth, $options->maxBatchSize);
+        $this->parser               = new MessageParser($options->maxDepth, $options->maxBatchSize);
         $this->authorizationChecker = $authorizationChecker ?? new IdentityAuthorizationChecker();
-        $this->argumentResolver = $argumentResolver ?? new ArgumentResolver();
-        $this->logger = $logger ?? new NullLogger();
-        $this->exceptionConverters = [...$exceptionConverters];
+        $this->argumentResolver     = $argumentResolver ?? new ArgumentResolver();
+        $this->logger               = $logger ?? new NullLogger();
+        $this->exceptionConverters  = [...$exceptionConverters];
 
         $pipeline = $this->invoke(...);
         foreach (array_reverse([...$middleware]) as $layer) {
             $pipeline = static fn (Invocation $invocation): mixed => $layer->process($invocation, $pipeline);
         }
+
         $this->pipeline = $pipeline;
     }
 
@@ -97,11 +116,11 @@ final class Server
      * Never throws: whatever goes wrong is reported the way the specification
      * prescribes, as an error response, and written to the log.
      */
-    public function handle(string $json, ?Context $context = null): ServerResult
+    public function handle(string $json, Context|null $context = null): ServerResult
     {
         $context ??= new Context();
-        $payload = $this->parser->parse($json);
-        $requests = $payload->getRequests();
+        $payload   = $this->parser->parse($json);
+        $requests  = $payload->getRequests();
 
         $failure = null;
         try {
@@ -111,10 +130,10 @@ final class Server
             $this->logger->notice('JSON-RPC authentication failed: {reason}', $this->logContext($context) + ['reason' => $e->getMessage()]);
         }
 
-        $rateLimit = $this->rateLimiter?->consume($this->rateLimitKey($context), max(1, \count($requests)));
-        if (false === $rateLimit?->accepted) {
+        $rateLimit = $this->rateLimiter?->consume($this->rateLimitKey($context), max(1, count($requests)));
+        if ($rateLimit?->accepted === false) {
             $failure = new RateLimitExceededException(data: ['retryAfter' => $rateLimit->retryAfter]);
-            $this->logger->notice('JSON-RPC rate limit exceeded.', $this->logContext($context) + ['calls' => \count($requests)]);
+            $this->logger->notice('JSON-RPC rate limit exceeded.', $this->logContext($context) + ['calls' => count($requests)]);
         }
 
         $responses = [];
@@ -124,15 +143,17 @@ final class Server
                 continue;
             }
 
-            if (null === $failure) {
+            if ($failure === null) {
                 $response = $this->call($item, $context);
             } else {
                 $response = $item->notification ? null : Response::failure($item->id, $failure->toError());
             }
 
-            if (null !== $response) {
-                $responses[] = $response;
+            if ($response === null) {
+                continue;
             }
+
+            $responses[] = $response;
         }
 
         return new ServerResult(
@@ -147,11 +168,11 @@ final class Server
     /**
      * Establishes who the caller is, unless the transport has already done so.
      *
-     * @throws AuthenticationException when the caller presented credentials which are not valid
+     * @throws AuthenticationException when the caller presented credentials which are not valid.
      */
     public function authenticate(Context $context): Context
     {
-        if (null !== $context->identity || null === $this->authenticator) {
+        if ($context->identity !== null || $this->authenticator === null) {
             return $context;
         }
 
@@ -161,9 +182,9 @@ final class Server
     /**
      * The methods the caller described by the context may call.
      *
-     * @throws AuthenticationException when the caller presented credentials which are not valid
-     *
      * @return array<string, MethodDescriptor>
+     *
+     * @throws AuthenticationException when the caller presented credentials which are not valid.
      */
     public function getAccessibleMethods(Context $context): array
     {
@@ -193,22 +214,22 @@ final class Server
     {
         return $method->access
             ?? $this->options->defaultAccess
-            ?? (null === $this->authenticator ? AccessPolicy::public() : AccessPolicy::authenticated());
+            ?? ($this->authenticator === null ? AccessPolicy::public() : AccessPolicy::authenticated());
     }
 
-    private function call(Request $request, Context $context): ?Response
+    private function call(Request $request, Context $context): Response|null
     {
         $started = hrtime(true);
-        $log = $this->logContext($context) + ['method' => $request->method, 'id' => $request->id, 'notification' => $request->notification];
+        $log     = $this->logContext($context) + ['method' => $request->method, 'id' => $request->id, 'notification' => $request->notification];
 
         try {
-            $result = ($this->pipeline)(new Invocation($request, $this->methods->get($request->method), $context));
+            $result   = ($this->pipeline)(new Invocation($request, $this->methods->get($request->method), $context));
             $response = Response::success($request->id, $result);
 
             $this->logger->info('JSON-RPC call "{method}" succeeded.', $log + ['duration_ms' => $this->elapsed($started)]);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             $error = $this->toJsonRpcException($e, $request, $context);
-            $log += ['duration_ms' => $this->elapsed($started), 'code' => $error->getCode(), 'error' => $error->getMessage()];
+            $log  += ['duration_ms' => $this->elapsed($started), 'code' => $error->getCode(), 'error' => $error->getMessage()];
 
             if ($error instanceof InternalErrorException) {
                 $this->logger->error('JSON-RPC call "{method}" failed: {exception_message}', $log + ['exception' => $e, 'exception_message' => $e->getMessage()]);
@@ -227,9 +248,9 @@ final class Server
         $this->checkAccess($invocation->method, $invocation->context);
 
         $arguments = $this->argumentResolver->resolve($invocation);
-        $result = ($this->methods->getCallable($invocation->method->name))(...$arguments);
+        $result    = ($this->methods->getCallable($invocation->method->name))(...$arguments);
 
-        return null === $this->resultNormalizer ? $result : $this->resultNormalizer->normalize($result, $invocation);
+        return $this->resultNormalizer === null ? $result : $this->resultNormalizer->normalize($result, $invocation);
     }
 
     private function checkAccess(MethodDescriptor $method, Context $context): void
@@ -239,25 +260,27 @@ final class Server
             return;
         }
 
-        if (null === $identity = $context->identity) {
+        $identity = $context->identity;
+        if ($identity === null) {
             throw new AuthenticationException();
         }
 
         foreach ($policy->permissions as $permission) {
-            if (!$this->authorizationChecker->isGranted($permission, $identity, $method, $context)) {
+            if (! $this->authorizationChecker->isGranted($permission, $identity, $method, $context)) {
                 throw new AccessDeniedException();
             }
         }
     }
 
-    private function toJsonRpcException(\Throwable $e, Request $request, Context $context): JsonRpcException
+    private function toJsonRpcException(Throwable $e, Request $request, Context $context): JsonRpcException
     {
         if ($e instanceof JsonRpcException) {
             return $e;
         }
 
         foreach ($this->exceptionConverters as $converter) {
-            if (null !== $converted = $converter->convert($e, $request, $context)) {
+            $converted = $converter->convert($e, $request, $context);
+            if ($converted !== null) {
                 return $converted;
             }
         }
@@ -276,12 +299,10 @@ final class Server
         return new InternalErrorException(data: $data, previous: $e);
     }
 
-    /**
-     * @param list<Response> $responses
-     */
-    private function encode(array $responses, bool $batch): ?string
+    /** @param list<Response> $responses */
+    private function encode(array $responses, bool $batch): string|null
     {
-        if ([] === $responses) {
+        if ($responses === []) {
             return null;
         }
 
@@ -289,27 +310,25 @@ final class Server
         foreach ($responses as $response) {
             try {
                 $encoded[] = json_encode($response, self::JSON_FLAGS);
-            } catch (\JsonException $e) {
+            } catch (JsonException $e) {
                 $this->logger->error('A JSON-RPC response could not be encoded: {exception_message}', ['exception' => $e, 'exception_message' => $e->getMessage()]);
                 $encoded[] = json_encode(Response::failure($response->id, new InternalErrorException()->toError()), self::JSON_FLAGS);
             }
         }
 
-        return $batch ? '['.implode(',', $encoded).']' : $encoded[0];
+        return $batch ? '[' . implode(',', $encoded) . ']' : $encoded[0];
     }
 
     private function rateLimitKey(Context $context): string
     {
-        $key = null !== $this->options->rateLimitKey
+        $key = $this->options->rateLimitKey !== null
             ? ($this->options->rateLimitKey)($context)
             : $context->identity?->getIdentifier() ?? $context->clientAddress;
 
-        return $this->options->name.':'.($key ?? 'anonymous');
+        return $this->options->name . ':' . ($key ?? 'anonymous');
     }
 
-    /**
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     private function logContext(Context $context): array
     {
         return [

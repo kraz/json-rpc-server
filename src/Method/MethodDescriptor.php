@@ -6,6 +6,9 @@ namespace Kraz\JsonRpcServer\Method;
 
 use Kraz\JsonRpcServer\Auth\AccessPolicy;
 
+use function array_filter;
+use function array_values;
+
 /**
  * Everything the server knows about an exposed method, short of how to call
  * it. A descriptor is plain data, so it can be cached and published.
@@ -24,12 +27,12 @@ final readonly class MethodDescriptor
         public string $name,
         public array $parameters = [],
         public ParameterType $returnType = new ParameterType(),
-        public ?string $description = null,
-        public ?AccessPolicy $access = null,
+        public string|null $description = null,
+        public AccessPolicy|null $access = null,
         public array $servers = ['default'],
-        public ?string $className = null,
-        public ?string $methodName = null,
-        public ?string $returnDescription = null,
+        public string|null $className = null,
+        public string|null $methodName = null,
+        public string|null $returnDescription = null,
     ) {
     }
 
@@ -40,6 +43,6 @@ final readonly class MethodDescriptor
      */
     public function getCallerParameters(): array
     {
-        return array_values(array_filter($this->parameters, static fn (ParameterDescriptor $parameter): bool => null === $parameter->inject));
+        return array_values(array_filter($this->parameters, static fn (ParameterDescriptor $parameter): bool => $parameter->inject === null));
     }
 }

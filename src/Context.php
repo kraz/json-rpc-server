@@ -6,6 +6,11 @@ namespace Kraz\JsonRpcServer;
 
 use Kraz\JsonRpcServer\Auth\IdentityInterface;
 
+use function array_key_exists;
+use function implode;
+use function is_array;
+use function mb_strtolower;
+
 /**
  * Everything the server knows about where a payload came from. The server
  * itself is transport-agnostic: whatever received the payload (an HTTP
@@ -34,26 +39,27 @@ final readonly class Context
      */
     public function __construct(
         array $headers = [],
-        public ?string $clientAddress = null,
+        public string|null $clientAddress = null,
         public array $attributes = [],
-        public ?IdentityInterface $identity = null,
+        public IdentityInterface|null $identity = null,
         public string $transport = 'unknown',
     ) {
         $normalized = [];
         foreach ($headers as $name => $value) {
-            $normalized[mb_strtolower($name)] = \is_array($value) ? implode(', ', $value) : $value;
+            $normalized[mb_strtolower($name)] = is_array($value) ? implode(', ', $value) : $value;
         }
+
         $this->headers = $normalized;
     }
 
-    public function getHeader(string $name): ?string
+    public function getHeader(string $name): string|null
     {
         return $this->headers[mb_strtolower($name)] ?? null;
     }
 
     public function getAttribute(string $name, mixed $default = null): mixed
     {
-        return \array_key_exists($name, $this->attributes) ? $this->attributes[$name] : $default;
+        return array_key_exists($name, $this->attributes) ? $this->attributes[$name] : $default;
     }
 
     public function withAttribute(string $name, mixed $value): self
@@ -61,7 +67,7 @@ final readonly class Context
         return new self($this->headers, $this->clientAddress, [$name => $value] + $this->attributes, $this->identity, $this->transport);
     }
 
-    public function withIdentity(?IdentityInterface $identity): self
+    public function withIdentity(IdentityInterface|null $identity): self
     {
         return new self($this->headers, $this->clientAddress, $this->attributes, $identity, $this->transport);
     }

@@ -6,6 +6,7 @@ namespace Kraz\JsonRpcServer;
 
 use Kraz\JsonRpcServer\Exception\JsonRpcException;
 use Kraz\JsonRpcServer\Message\Request;
+use Throwable;
 
 /**
  * Translates an exception a method has thrown into the error the caller gets.
@@ -16,5 +17,5 @@ use Kraz\JsonRpcServer\Message\Request;
  */
 interface ExceptionConverterInterface
 {
-    public function convert(\Throwable $exception, Request $request, Context $context): ?JsonRpcException;
+    public function convert(Throwable $exception, Request $request, Context $context): JsonRpcException|null;
 }

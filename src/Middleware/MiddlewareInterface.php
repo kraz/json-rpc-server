@@ -19,9 +19,9 @@ interface MiddlewareInterface
     /**
      * @param callable(Invocation): mixed $next makes the call (through the rest of the middleware) and returns its result
      *
-     * @throws JsonRpcException to answer the call with an error
-     *
      * @return mixed the result of the call
+     *
+     * @throws JsonRpcException to answer the call with an error.
      */
     public function process(Invocation $invocation, callable $next): mixed;
 }

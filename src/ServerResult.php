@@ -6,11 +6,12 @@ namespace Kraz\JsonRpcServer;
 
 use Kraz\JsonRpcServer\Message\Response;
 use Kraz\JsonRpcServer\RateLimit\RateLimit;
+use Stringable;
 
 /**
  * What the server answers to a payload.
  */
-final readonly class ServerResult implements \Stringable
+final readonly class ServerResult implements Stringable
 {
     /**
      * @param string|null    $body                 the JSON document to send back; null when there is nothing to send
@@ -21,17 +22,17 @@ final readonly class ServerResult implements \Stringable
      * @param bool           $authenticationFailed the caller presented credentials which are not valid: nothing was called
      */
     public function __construct(
-        public ?string $body,
+        public string|null $body,
         public array $responses = [],
         public bool $batch = false,
-        public ?RateLimit $rateLimit = null,
+        public RateLimit|null $rateLimit = null,
         public bool $authenticationFailed = false,
     ) {
     }
 
     public function isEmpty(): bool
     {
-        return null === $this->body;
+        return $this->body === null;
     }
 
     /**
@@ -39,7 +40,7 @@ final readonly class ServerResult implements \Stringable
      */
     public function isRateLimited(): bool
     {
-        return false === $this->rateLimit?->accepted;
+        return $this->rateLimit?->accepted === false;
     }
 
     public function __toString(): string
