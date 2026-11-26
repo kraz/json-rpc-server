@@ -206,12 +206,12 @@ final class ValueConverter implements ValueConverterInterface
                 throw new InvalidParamsException(sprintf('Invalid params: unknown member "%s.%s".', $path, $name), ['parameter' => $path . '.' . $name]);
             }
 
-            $properties[$name] = $this->doConvert($item, ParameterType::fromReflection($property->getType(), $reflection), $path . '.' . $name, $depth + 1);
+            $properties[] = [$property, $this->doConvert($item, ParameterType::fromReflection($property->getType(), $reflection), $path . '.' . $name, $depth + 1)];
         }
 
         $object = $reflection->newInstanceArgs($arguments);
-        foreach ($properties as $name => $item) {
-            $object->{$name} = $item;
+        foreach ($properties as [$property, $item]) {
+            $property->setValue($object, $item);
         }
 
         return $object;

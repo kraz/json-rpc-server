@@ -34,6 +34,7 @@ use function count;
 use function explode;
 use function hrtime;
 use function implode;
+use function iterator_to_array;
 use function json_encode;
 use function max;
 use function round;
@@ -85,10 +86,10 @@ final class Server
         $this->authorizationChecker = $authorizationChecker ?? new IdentityAuthorizationChecker();
         $this->argumentResolver     = $argumentResolver ?? new ArgumentResolver();
         $this->logger               = $logger ?? new NullLogger();
-        $this->exceptionConverters  = [...$exceptionConverters];
+        $this->exceptionConverters  = iterator_to_array($exceptionConverters, false);
 
         $pipeline = $this->invoke(...);
-        foreach (array_reverse([...$middleware]) as $layer) {
+        foreach (array_reverse(iterator_to_array($middleware, false)) as $layer) {
             $pipeline = static fn (Invocation $invocation): mixed => $layer->process($invocation, $pipeline);
         }
 

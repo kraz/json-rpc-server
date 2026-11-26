@@ -114,6 +114,9 @@ final class ArgumentResolverTest extends TestCase
     {
         $descriptor = new MethodDescriber()->describeClass(MathService::class)[$method];
 
-        return new MathService()->{$descriptor->methodName}(...$this->resolve($method, $params));
+        $callable = [new MathService(), $descriptor->methodName];
+        self::assertIsCallable($callable);
+
+        return $callable(...$this->resolve($method, $params));
     }
 }

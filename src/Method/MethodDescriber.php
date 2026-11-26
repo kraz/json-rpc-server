@@ -231,7 +231,8 @@ final class MethodDescriber
 
         $summary = [];
         $inTags  = false;
-        foreach (preg_split('/\R/', $docComment) ?: [] as $line) {
+        $lines   = preg_split('/\R/', $docComment);
+        foreach ($lines === false ? [] : $lines as $line) {
             $line = mb_trim((string) preg_replace('#^\s*(/\*\*|\*/|\*)\s?|\s*\*/\s*$#', '', $line));
 
             if (str_starts_with($line, '@')) {
