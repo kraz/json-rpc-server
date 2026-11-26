@@ -1,6 +1,8 @@
 # JSON-RPC 2.0 Server
 
 [![CI](https://github.com/kraz/json-rpc-server/actions/workflows/ci.yml/badge.svg)](https://github.com/kraz/json-rpc-server/actions/workflows/ci.yml)
+[![Packagist Version](https://img.shields.io/packagist/v/kraz/json-rpc-server)](https://packagist.org/packages/kraz/json-rpc-server)
+[![GitHub license](https://img.shields.io/github/license/kraz/json-rpc-server)](LICENSE)
 
 A complete [JSON-RPC 2.0](https://www.jsonrpc.org/specification) server for PHP 8.4+.
 
